@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NFC Tap · Demo</title>
+<!-- Demo animada de 28 s. Todo el estado sale de render(t), asi que se puede
+     reproducir en vivo o exportar cuadro a cuadro con tools/render_demo.mjs. -->
+<style>
+@font-face{font-family:"Bricolage Grotesque";font-weight:200 800;font-display:block;src:url("fonts/bricolage-grotesque-latin.woff2") format("woff2")}
+:root{--disp:"Bricolage Grotesque","Segoe UI Variable Display","Segoe UI",sans-serif;--btn:#c4420d;--ink:#14161c;--ink2:#1d2029;--ink3:#2a2d38;--mut:#9a9eab;--acc:#f2591a;--brand:#0f766e}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--ink);overflow:hidden}
+body{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;overflow:hidden;
+ background:radial-gradient(900px 600px at 78% 45%,#22252f 0%,var(--ink) 70%)}
+#stage>*{position:absolute}
+.logo{width:44px;height:44px;border-radius:12px;background:var(--acc);display:grid;place-items:center}
+.logo svg{stroke:var(--ink)!important}
+.logo svg,.w svg{position:static;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+#mark{left:64px;top:44px;display:flex;align-items:center;gap:12px;font-family:var(--disp);font-weight:700;font-size:21px}
+#mark *{position:static}
+/* textos */
+.cap{left:64px;top:228px;width:470px}
+.cap *{position:static}
+.cap .n{display:inline-flex;align-items:center;gap:10px;color:var(--acc);font-weight:700;font-size:17px;letter-spacing:.04em;text-transform:uppercase}
+.cap .n i{width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--ink);font-weight:800;display:grid;place-items:center;font-style:normal;font-size:16px}
+.cap h2{font-family:var(--disp);font-size:52px;line-height:1.05;letter-spacing:-.025em;font-weight:700;margin:18px 0 16px}
+.cap p{font-size:23px;line-height:1.4;color:#c3c6d0}
+#dots{left:64px;top:640px;display:flex;gap:8px}
+#dots i{position:static;width:44px;height:5px;border-radius:9px;background:#343846}
+#dots i.on{background:var(--acc)}
+#intro,#end{inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#intro *,#end *{position:static}
+#intro .logo,#end .logo{width:84px;height:84px;border-radius:24px}
+#intro small,#end small{font-size:22px;color:var(--mut);margin-top:26px;letter-spacing:.02em}
+#intro h1,#end h1{font-family:var(--disp);font-size:70px;line-height:1.03;letter-spacing:-.028em;font-weight:700;max-width:960px;margin-top:14px}
+#intro em,#end em{font-style:normal;color:var(--acc)}
+#end b{margin-top:34px;font-size:22px;font-weight:650;background:var(--btn);padding:14px 26px;border-radius:14px}
+/* telefono */
+#ph{left:780px;top:115px;width:240px;height:490px;border-radius:38px;background:#07080b;border:8px solid #3a3e4b;box-shadow:0 30px 70px rgba(0,0,0,.5);overflow:hidden;z-index:3}
+.scr{position:absolute;inset:0;border-radius:30px;overflow:hidden}
+#off{background:#0b0c10}
+#page{background:#fff;color:var(--ink);padding:26px 16px 0;text-align:center}
+#page *{position:static}
+#page .av{width:58px;height:58px;border-radius:18px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:24px;margin:0 auto 10px}
+#page h3{font-size:19px;letter-spacing:-.01em}
+#page .tg{font-size:12.5px;color:#6b6f7c;margin:2px 0 16px}
+.pb{height:38px;border-radius:12px;background:var(--brand);color:#fff;font-weight:600;font-size:13.5px;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
+.pb.alt{background:#fff;color:var(--ink);border:1.5px solid #dcdbd6}
+#pbNewW{overflow:hidden}
+#rev{background:#fff;color:var(--ink);padding:30px 18px 0;text-align:center}
+#rev *{position:static}
+#rev small{font-size:12px;color:#6b6f7c}
+#rev h3{font-size:18px;margin:4px 0 18px}
+#stars{display:flex;justify-content:center;gap:5px;margin-bottom:20px}
+#stars svg{width:32px;height:32px;fill:#e3e2dd}
+.sk{height:9px;border-radius:9px;background:#ecebe6;margin:0 auto 9px}
+#pub{margin-top:20px}
+#thx{position:absolute!important;inset:0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-weight:650;font-size:18px}
+#thx i{width:62px;height:62px;border-radius:50%;background:#12805c;display:grid;place-items:center;font-style:normal}
+#thx svg{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* tarjeta de mesa */
+#card{left:600px;top:430px;width:230px;height:150px;border-radius:20px;background:linear-gradient(140deg,#c9460f,#a33308);box-shadow:0 24px 50px rgba(0,0,0,.45);padding:20px;z-index:2}
+#card *{position:static}
+#card b{display:block;font-family:var(--disp);font-size:22px;line-height:1.15;letter-spacing:-.01em;margin-top:14px}
+#card span{font-size:13px}
+.ring{left:615px;top:405px;width:200px;height:200px;border-radius:50%;border:3px solid var(--acc);z-index:1}
+#finger,#cur{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.35);border:2.5px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:9;margin:-19px 0 0 -19px}
+#finger{background:rgba(20,22,28,.28);border-color:rgba(20,22,28,.75)}
+/* panel y tablero */
+.ui{background:#fff;color:var(--ink);border-radius:20px;box-shadow:0 30px 70px rgba(0,0,0,.45)}
+.ui *{position:static}
+#panel{left:590px;top:140px;width:330px;padding:20px 20px 22px;z-index:2}
+.ui .hd{font-size:12px;font-weight:600;color:#6b6f7c;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.ui h4{font-size:17px;letter-spacing:-.01em;margin-bottom:16px}
+.row{height:34px;border-radius:10px;border:1px solid #e7e6e1;display:flex;align-items:center;padding:0 12px;font-size:13.5px;font-weight:550;margin-bottom:6px;background:#fff}
+.row i{width:8px;height:8px;border-radius:50%;background:#c9c8c2;margin-right:10px}
+#rowNewW{overflow:hidden}
+#rowNew{border-color:var(--acc);background:#fff0e8}
+#rowNew i{background:var(--acc)}
+#add{height:34px;border-radius:10px;border:1.5px dashed #c9c8c2;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:#6b6f7c;margin-bottom:18px}
+#sws{display:flex;gap:10px}
+#sws span{width:30px;height:30px;border-radius:50%;position:relative}
+#sws span b{position:absolute;inset:-5px;border-radius:50%;border:2.5px solid var(--ink)}
+#saved{left:590px;top:566px;width:330px;height:46px;border-radius:14px;background:#12805c;display:flex;align-items:center;justify-content:center;font-weight:650;font-size:15.5px;z-index:2}
+#dash{left:590px;top:150px;width:630px;padding:24px}
+#kp{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+#kp div{border:1px solid #e7e6e1;border-radius:14px;padding:14px 16px}
+#kp div:first-child{background:var(--ink);color:#fff;border-color:var(--ink)}
+#kp span{font-size:12.5px;color:#6b6f7c;font-weight:550}
+#kp div:first-child span{color:#a9adba}
+#kp b{display:block;font-size:36px;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums}
+#ch{border:1px solid #e7e6e1;border-radius:14px;padding:14px 16px 10px}
+#ch span{font-size:13px;font-weight:650}
+#ch svg{display:block;width:100%;height:150px;margin-top:8px;overflow:visible}
+#bars{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;margin-top:16px}
+#bars div{font-size:12.5px;font-weight:600;display:flex;justify-content:space-between}
+#bars u{display:block;height:6px;border-radius:9px;background:#f1f0eb;margin-top:5px;overflow:hidden;text-decoration:none}
+#bars u i{display:block;height:100%;border-radius:9px;background:var(--acc)}
+</style></head>
+<body><div id="stage">
+  <div id="mark"><span class="logo"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M8.5 15.5a5 5 0 0 1 0-7"/><path d="M12 18a8.5 8.5 0 0 0 0-12"/><path d="M15.5 20.5a12 12 0 0 0 0-17"/></svg></span>NFC Tap</div>
+
+  <div id="intro"><span class="logo"><svg width="46" height="46" viewBox="0 0 24 24"><path d="M8.5 15.5a5 5 0 0 1 0-7"/><path d="M12 18a8.5 8.5 0 0 0 0-12"/><path d="M15.5 20.5a12 12 0 0 0 0-17"/></svg></span>
+    <small>Tarjetas NFC para restaurantes y locales</small>
+    <h1>Un toque y tu cliente ya está <em>dejando su reseña.</em></h1></div>
+
+  <div class="cap" id="c1"><span class="n"><i>1</i>El toque</span><h2>El cliente acerca su teléfono.</h2><p>Sin descargar ninguna app. Se abre en el navegador, en iPhone y Android.</p></div>
+  <div class="cap" id="c2"><span class="n"><i>2</i>La página</span><h2>Elige qué hacer en un toque.</h2><p>Reseña en Google, menú, redes, WhatsApp: los botones que tú decidas.</p></div>
+  <div class="cap" id="c3"><span class="n"><i>3</i>Tu panel</span><h2>Tú decides qué abre la tarjeta.</h2><p>Cambia botones, colores y destino cuando quieras. La tarjeta no se vuelve a grabar.</p></div>
+  <div class="cap" id="c4"><span class="n"><i>4</i>Los números</span><h2>Mide cada toque.</h2><p>Toques por día, clics por botón y qué tarjetas se están usando.</p></div>
+  <div id="dots"><i></i><i></i><i></i><i></i></div>
+
+  <div class="ring" id="r0"></div><div class="ring" id="r1"></div><div class="ring" id="r2"></div>
+  <div id="card"><span class="w"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M8.5 15.5a5 5 0 0 1 0-7"/><path d="M12 18a8.5 8.5 0 0 0 0-12"/><path d="M15.5 20.5a12 12 0 0 0 0-17"/></svg></span>
+    <b>Acerca tu teléfono</b><span>y cuéntanos cómo te fue</span></div>
+
+  <div id="ph">
+    <div class="scr" id="page">
+      <div class="av">P</div><h3>La Parrilla</h3><div class="tg">Gracias por visitarnos</div>
+      <div class="pb" id="pb0">Déjanos tu reseña en Google</div>
+      <div id="pbNewW"><div class="pb" id="pbNew">Menú del día</div></div>
+      <div class="pb alt" id="pb1">Ver el menú</div>
+      <div class="pb alt" id="pb2">Instagram</div>
+      <div class="pb alt" id="pb3">WhatsApp</div>
+    </div>
+    <div class="scr" id="rev">
+      <small>Tu reseña en Google</small><h3>La Parrilla</h3>
+      <div id="stars"></div>
+      <div class="sk" style="width:100%"></div><div class="sk" style="width:86%"></div><div class="sk" style="width:60%"></div>
+      <div class="pb" id="pub">Publicar</div>
+      <div id="thx"><i><svg width="30" height="30" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>¡Gracias por tu reseña!</div>
+    </div>
+    <div class="scr" id="off"></div>
+  </div>
+  <div id="finger"></div>
+
+  <div class="ui" id="panel">
+    <div class="hd">Panel · La Parrilla</div><h4>Botones de la página</h4>
+    <div class="row"><i></i>Reseña en Google</div>
+    <div id="rowNewW"><div class="row" id="rowNew"><i></i>Menú del día</div></div>
+    <div class="row"><i></i>Ver el menú</div>
+    <div class="row"><i></i>Instagram</div>
+    <div class="row"><i></i>WhatsApp</div>
+    <div id="add">+ Agregar botón</div>
+    <div class="hd">Color de la marca</div>
+    <div id="sws"><span id="swA" style="background:#0f766e"><b></b></span><span style="background:#1d4ed8"></span><span style="background:#7c3aed"></span><span id="swB" style="background:#c2410c"><b></b></span><span style="background:#111827"></span></div>
+  </div>
+  <div id="saved">Guardado · la tarjeta sigue igual</div>
+  <div id="cur"></div>
+
+  <div class="ui" id="dash">
+    <div id="kp"><div><span>Toques hoy</span><b id="k0">0</b></div><div><span>Clics en reseña</span><b id="k1">0</b></div><div><span>Clics en menú</span><b id="k2">0</b></div></div>
+    <div id="ch"><span>Toques por día</span>
+      <svg viewBox="0 0 560 150" preserveAspectRatio="none">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2591a" stop-opacity=".25"/><stop offset="1" stop-color="#f2591a" stop-opacity="0"/></linearGradient></defs>
+        <line x1="0" x2="560" y1="149" y2="149" stroke="#dcdbd6"/><line x1="0" x2="560" y1="75" y2="75" stroke="#eceae5" stroke-dasharray="3 4"/>
+        <path id="area" fill="url(#g)" d="M0,150 L0,120 L43,112 L86,118 L129,96 L172,102 L215,80 L258,88 L301,62 L344,70 L387,48 L430,56 L473,34 L516,40 L560,16 L560,150 Z"/>
+        <path id="line" fill="none" stroke="#f2591a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" pathLength="1" stroke-dasharray="1" d="M0,120 L43,112 L86,118 L129,96 L172,102 L215,80 L258,88 L301,62 L344,70 L387,48 L430,56 L473,34 L516,40 L560,16"/>
+      </svg></div>
+    <div id="bars"><div><span>Reseña en Google</span><span>41%</span></div><div><span>Ver el menú</span><span>33%</span></div>
+      <u><i id="b0"></i></u><u><i id="b1"></i></u></div>
+  </div>
+
+  <div id="end"><span class="logo"><svg width="46" height="46" viewBox="0 0 24 24"><path d="M8.5 15.5a5 5 0 0 1 0-7"/><path d="M12 18a8.5 8.5 0 0 0 0-12"/><path d="M15.5 20.5a12 12 0 0 0 0-17"/></svg></span>
+    <small>NFC Tap</small><h1>Más reseñas. Más clientes de vuelta. <em>Un solo toque.</em></h1><b>Pide tu demostración</b></div>
+</div>
+<script>
+var D = 28, $ = function (id) { return document.getElementById(id); }, stage = $('stage');
+var STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>';
+$('stars').innerHTML = STAR + STAR + STAR + STAR + STAR;
+var stars = $('stars').children, dots = $('dots').children;
+function cl(x) { return Math.max(0, Math.min(1, x)); }
+function p(t, a, b) { return cl((t - a) / (b - a)); }
+function eo(x) { return 1 - Math.pow(1 - x, 3); }
+function eio(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+function L(a, b, x) { return a + (b - a) * x; }
+function vis(t, a, b, f) { f = f || .45; return Math.min(p(t, a, a + f), 1 - p(t, b - f, b)); }
+function bump(t, a, b) { return Math.sin(Math.PI * p(t, a, b)); }
+function S(id, o, tr) { var s = (typeof id === 'string' ? $(id) : id).style; s.opacity = o; if (tr !== undefined) s.transform = tr; }
+function center(el) { var x = el.offsetWidth / 2, y = el.offsetHeight / 2;
+  while (el && el !== stage) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return [x, y]; }
+function mix(a, b, k) { return 'rgb(' + a.map(function (v, i) { return Math.round(L(v, b[i], k)); }).join(',') + ')'; }
+
+function render(t) {
+  var i, o;
+  // portada y cierre
+  o = vis(t, 0, 3.3, .5); S('intro', o, 'scale(' + L(.96, 1, eo(p(t, 0, 1.2))) + ')');
+  S('end', p(t, 24.7, 25.3) * (1 - p(t, 27.6, 28)), 'scale(' + L(.96, 1, eo(p(t, 24.7, 25.9))) + ')');
+  S('mark', Math.min(p(t, 3.2, 3.8), 1 - p(t, 24.3, 24.7)));
+  // textos de cada paso
+  [[3.3, 8.5], [8.6, 13.6], [13.7, 19.5], [19.6, 24.5]].forEach(function (r, n) {
+    S('c' + (n + 1), vis(t, r[0], r[1]), 'translateY(' + L(18, 0, eo(p(t, r[0], r[0] + .7))) + 'px)');
+    dots[n].className = t >= r[0] ? 'on' : ''; });
+  S('dots', Math.min(p(t, 3.3, 3.8), 1 - p(t, 24.2, 24.6)));
+  // telefono: baja a la tarjeta, vuelve, y en el paso 3 se aparta
+  var a = eio(p(t, 4.0, 5.0)) - eio(p(t, 6.0, 6.9)), b = eio(p(t, 13.7, 14.6));
+  S('ph', Math.min(p(t, 3.3, 3.9), 1 - p(t, 19.3, 19.8)),
+    'translate(' + (-150 * a + 180 * b) + 'px,' + (70 * a + L(40, 0, eo(p(t, 3.3, 4.0)))) + 'px) rotate(' + (-10 * a) + 'deg)');
+  S('card', Math.min(p(t, 3.4, 4.0), 1 - p(t, 8.2, 8.7)), 'translateY(' + L(30, 0, eo(p(t, 3.4, 4.1))) + 'px)');
+  for (i = 0; i < 3; i++) { var q = (t - 4.9 - i * .35) / 1.25;
+    S('r' + i, q > 0 && q < 1 ? (1 - q) * .9 : 0, 'scale(' + L(.45, 2.3, eo(cl(q))) + ')'); }
+  // pantallas
+  S('off', 1 - p(t, 5.5, 5.9));
+  var back = p(t, 13.7, 14.2);
+  S('rev', p(t, 10.9, 11.3) * (1 - back));
+  ['pb0', 'pb1', 'pb2', 'pb3'].forEach(function (id, n) { var k = p(t, 5.9 + n * .14, 6.35 + n * .14);
+    S(id, k, 'translateY(' + L(12, 0, eo(k)) + 'px) scale(' + (id === 'pb0' ? 1 - .05 * bump(t, 10.45, 10.8) : 1) + ')'); });
+  // dedo
+  var from = [1040, 590], to = center($('pb0')), m = eio(p(t, 9.5, 10.4));
+  var f = $('finger'); f.style.left = L(from[0], to[0], m) + 'px'; f.style.top = L(from[1], to[1] + 4, m) + 'px';
+  S(f, Math.min(p(t, 9.3, 9.7), 1 - p(t, 10.9, 11.2)), 'scale(' + (1 - .22 * bump(t, 10.45, 10.8)) + ')');
+  // estrellas
+  for (i = 0; i < 5; i++) { var s0 = 11.6 + i * .22;
+    stars[i].style.fill = t > s0 ? '#f5a623' : '#e3e2dd'; stars[i].style.transform = 'scale(' + (1 + .35 * bump(t, s0, s0 + .28)) + ')'; }
+  S('pub', 1, 'scale(' + (1 - .05 * bump(t, 12.8, 13.05)) + ')');
+  S('thx', p(t, 13.0, 13.3));
+  // panel: boton nuevo y color
+  S('panel', Math.min(p(t, 13.9, 14.5), 1 - p(t, 19.2, 19.7)), 'translateX(' + L(-30, 0, eo(p(t, 13.9, 14.7))) + 'px)');
+  var n1 = eo(p(t, 15.25, 15.75)), n2 = eo(p(t, 15.55, 16.05)), k = p(t, 16.85, 17.4);
+  $('rowNewW').style.height = L(0, 40, n1) + 'px'; S('rowNew', n1);
+  $('pbNewW').style.height = L(0, 46, n2) + 'px'; S('pbNew', n2);
+  $('ph').style.setProperty('--brand', mix([15, 118, 110], [194, 65, 12], k));
+  $('swA').firstChild.style.opacity = 1 - k; $('swB').firstChild.style.opacity = k;
+  var c0 = [960, 640], c1 = center($('add')), c2 = center($('swB')), m1 = eio(p(t, 14.6, 15.1)), m2 = eio(p(t, 16.1, 16.75));
+  var cur = $('cur'); cur.style.left = L(L(c0[0], c1[0], m1), c2[0], m2) + 'px'; cur.style.top = L(L(c0[1], c1[1], m1), c2[1], m2) + 'px';
+  S(cur, Math.min(p(t, 14.5, 14.8), 1 - p(t, 17.3, 17.6)), 'scale(' + (1 - .22 * (bump(t, 15.1, 15.35) + bump(t, 16.75, 17))) + ')');
+  S('saved', Math.min(p(t, 17.5, 17.9), 1 - p(t, 19.0, 19.4)), 'translateY(' + L(14, 0, eo(p(t, 17.5, 18))) + 'px)');
+  // tablero
+  S('dash', Math.min(p(t, 19.8, 20.4), 1 - p(t, 24.2, 24.7)), 'translateY(' + L(24, 0, eo(p(t, 19.8, 20.6))) + 'px)');
+  var c = eo(p(t, 20.5, 22.6));
+  $('k0').textContent = Math.round(48 * c); $('k1').textContent = Math.round(19 * c); $('k2').textContent = Math.round(16 * c);
+  $('line').style.strokeDashoffset = 1 - eo(p(t, 20.7, 22.9)); $('area').style.opacity = p(t, 22.3, 23.1);
+  $('b0').style.width = 41 * c + '%'; $('b1').style.width = 33 * c + '%';
+}
+
+function fit() { var k = Math.min(innerWidth / 1280, innerHeight / 720);
+  stage.style.transform = 'translate(' + (innerWidth - 1280 * k) / 2 + 'px,' + (innerHeight - 720 * k) / 2 + 'px) scale(' + k + ')'; }
+addEventListener('resize', fit); fit();
+var qs = new URLSearchParams(location.search);
+window.seek = function (t) { render(t); };
+if (qs.has('capture')) render(0);
+else if (qs.has('still')) render(parseFloat(qs.get('still')));
+else { var t0 = performance.now(); (function loop(now) { render(((now - t0) / 1000) % D); requestAnimationFrame(loop); })(t0); }
+</script></body></html>

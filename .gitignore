@@ -1,0 +1,14 @@
+# Datos locales (restaurantes, toques y clics)
+nfc.db
+__pycache__/
+*.pyc
+uploads/
+
+# Skills de terceros instaladas localmente (pesan mas de 100 MB)
+.claude/skills/
+
+# Capturas de revision de las skills de diseno
+.taste-skill/
+
+# Sitio estatico generado por tools/export_static.py
+dist/

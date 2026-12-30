@@ -1,0 +1,15 @@
+# Despliegue en Render (plan gratis): servidor completo con landing, login y panel.
+# Sin disco persistente: los datos se reinician cuando el servicio se duerme o se redespliega.
+services:
+  - type: web
+    name: nfc-tap
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python app.py
+    healthCheckPath: /landing
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: NFC_ADMIN_PASSWORD
+        sync: false
