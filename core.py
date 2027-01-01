@@ -37,6 +37,13 @@ KINDS = {
     "web": ("🌐", "Sitio web"),
     "other": ("🔗", "Enlace"),
 }
+# como se confirma cada visita del programa de recompensas
+LOY_MODES = {
+    "auto": "Automática al tocar",
+    "pin": "Con código del negocio",
+    "panel": "Con aprobación desde el panel",
+}
+INACTIVE_DAYS = 30   # dias sin volver a partir de los cuales un cliente cuenta como inactivo
 MODES = {
     "page": "Página con opciones",
     "review": "Directo a reseña Google",
@@ -81,8 +88,17 @@ def init_db():
     query("""CREATE TABLE IF NOT EXISTS sessions (
         token TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
         csrf TEXT NOT NULL, expires TEXT NOT NULL)""")
+    # recompensas: clientes identificados por telefono, visitas selladas en caja y premios canjeados
+    query("""CREATE TABLE IF NOT EXISTS customers (
+        id INTEGER PRIMARY KEY, slug TEXT NOT NULL, phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+        token TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(slug, phone))""")
+    query("""CREATE TABLE IF NOT EXISTS visits (
+        id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, slug TEXT NOT NULL,
+        ts TEXT NOT NULL, status TEXT NOT NULL)""")
+    query("""CREATE TABLE IF NOT EXISTS redemptions (
+        id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, slug TEXT NOT NULL, ts TEXT NOT NULL)""")
     have = {c["name"] for c in query("PRAGMA table_info(restaurants)")}
-    for col in ("tagline", "color", "logo"):
+    for col in ("tagline", "color", "logo", "loy_on", "loy_goal", "loy_reward", "loy_mode", "loy_pin"):
         if col not in have:
             query(f"ALTER TABLE restaurants ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
@@ -281,6 +297,115 @@ def clean_account(form):
     if len(password) < 8:
         return None, "La clave debe tener al menos 8 caracteres."
     return (username, password), None
+
+
+# ---------- recompensas ----------
+
+def loyalty(r):
+    """Configuracion del programa de recompensas de un negocio."""
+    goal = int(r["loy_goal"]) if (r["loy_goal"] or "").isdigit() else 5
+    return {"on": r["loy_on"] == "1", "goal": goal, "reward": r["loy_reward"] or "Un premio",
+            "mode": r["loy_mode"] if r["loy_mode"] in LOY_MODES else "auto", "pin": r["loy_pin"] or ""}
+
+
+def clean_loyalty(form):
+    """Valida la configuracion de recompensas. Devuelve ((on, goal, reward, mode, pin), error)."""
+    on = "1" if form.get("loy_on") else ""
+    goal = form.get("loy_goal", "").strip()
+    reward = " ".join(form.get("loy_reward", "").split())[:80]
+    mode = form.get("loy_mode", "auto")
+    pin = form.get("loy_pin", "").strip()
+    if not goal.isdigit() or not 2 <= int(goal) <= 20:
+        return None, "El premio se da cada 2 a 20 visitas."
+    if mode not in LOY_MODES:
+        return None, "Forma de confirmar no válida."
+    if on and not reward:
+        return None, "Escribe cuál es el premio, por ejemplo «20% de descuento»."
+    if pin and not re.fullmatch(r"\d{4,6}", pin):
+        return None, "El código del negocio lleva de 4 a 6 números."
+    if mode == "pin" and not pin:
+        return None, "Para confirmar con código hace falta escribir el código del negocio."
+    return (on, str(int(goal)), reward, mode, pin), None
+
+
+def clean_phone(text):
+    """Deja el telefono en digitos con codigo de pais. Un celular colombiano de 10 digitos recibe el 57."""
+    digits = re.sub(r"\D", "", text or "")
+    if len(digits) == 10 and digits.startswith("3"):
+        digits = "57" + digits
+    return digits if 7 <= len(digits) <= 15 else None
+
+
+def join_customer(slug, phone, name):
+    """Crea el cliente o lo reconoce por su telefono. Devuelve el token para su cookie."""
+    token = secrets.token_urlsafe(24)
+    if query("SELECT 1 FROM customers WHERE slug=? AND phone=?", (slug, phone)):
+        if name:
+            query("UPDATE customers SET name=? WHERE slug=? AND phone=?", (name, slug, phone))
+        query("UPDATE customers SET token=? WHERE slug=? AND phone=?", (token_hash(token), slug, phone))
+    else:
+        query("INSERT INTO customers (slug, phone, name, token, created) VALUES (?,?,?,?,?)",
+              (slug, phone, name, token_hash(token), now_str()))
+    return token
+
+
+def customer_by_token(slug, token):
+    rows = query("SELECT * FROM customers WHERE slug=? AND token=?", (slug, token_hash(token))) if token else []
+    return rows[0] if rows else None
+
+
+def stamps_of(customer_id, goal):
+    """Sellos disponibles: visitas confirmadas menos las ya gastadas en premios."""
+    n = query("SELECT COUNT(*) c FROM visits WHERE customer_id=? AND status='ok'", (customer_id,))[0]["c"]
+    used = query("SELECT COUNT(*) c FROM redemptions WHERE customer_id=?", (customer_id,))[0]["c"]
+    return max(n - used * goal, 0)
+
+
+def visit_today(customer_id):
+    """La visita de hoy ('ok' o 'pending') si ya existe: solo se sella una por dia."""
+    rows = query("""SELECT * FROM visits WHERE customer_id=? AND substr(ts,1,10)=? AND status IN ('ok','pending')
+                    ORDER BY id DESC LIMIT 1""", (customer_id, now_str()[:10]))
+    return rows[0] if rows else None
+
+
+def add_visit(customer, status="ok"):
+    if visit_today(customer["id"]):
+        return False
+    query("INSERT INTO visits (customer_id, slug, ts, status) VALUES (?,?,?,?)",
+          (customer["id"], customer["slug"], now_str(), status))
+    return True
+
+
+def redeem(customer, goal):
+    """Gasta un premio si el cliente tiene los sellos. Devuelve si se canjeo."""
+    if stamps_of(customer["id"], goal) < goal:
+        return False
+    query("INSERT INTO redemptions (customer_id, slug, ts) VALUES (?,?,?)",
+          (customer["id"], customer["slug"], now_str()))
+    return True
+
+
+def delete_customer(customer_id):
+    query("DELETE FROM visits WHERE customer_id=?", (customer_id,))
+    query("DELETE FROM redemptions WHERE customer_id=?", (customer_id,))
+    query("DELETE FROM customers WHERE id=?", (customer_id,))
+
+
+_pin_fails = {}   # id de cliente -> [intentos, inicio de la ventana]
+
+
+def pin_ok(customer_id, pin, typed):
+    """Compara el codigo del negocio. Devuelve True, False o None si hay demasiados intentos."""
+    count, start = _pin_fails.get(customer_id, (0, datetime.now()))
+    if (datetime.now() - start).total_seconds() > 600:
+        count, start = 0, datetime.now()
+    if count >= 5:
+        return None
+    if pin and hmac.compare_digest(pin.encode(), (typed or "").strip().encode()):
+        _pin_fails.pop(customer_id, None)
+        return True
+    _pin_fails[customer_id] = [count + 1, start]
+    return False
 
 
 def text_on(color):

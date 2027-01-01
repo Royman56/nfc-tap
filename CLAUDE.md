@@ -7,6 +7,13 @@ Panel y página pública para tarjetas/stickers NFC de restaurantes. Responder e
 - Datos en `nfc.db` y `uploads/`, fuera de git. No borrar el restaurante `restaurante-demo`: hay un sticker físico grabado con `/r/restaurante-demo`.
 - Para probar con sesión iniciada sin tocar la clave de admin, crear una sesión temporal con `core.new_session(...)` y borrarla al terminar.
 
+## Recompensas
+
+- La tarjeta de caja es `/c/<slug>` (aparte de la de mesa, `/r/<slug>`): el cliente la toca al pagar, deja su WhatsApp la primera vez y cada toque le suma una visita, máximo una por día.
+- Se configura por negocio en la pestaña Recompensas: visitas para el premio, premio y cómo se confirma la visita (`auto`, `pin` con el código del negocio, o `panel` con aprobación). El premio siempre lo canjea el personal (código o panel).
+- Tablas `customers`, `visits`, `redemptions`. Son datos personales: el alta pide aceptación expresa; no sacarlos de `nfc.db`.
+- Pendiente: mensajes automáticos a inactivos (hoy es un enlace de WhatsApp con el texto listo) y las funciones de IA.
+
 ## Landing y video demo
 
 - `landing.py` es la landing pública: se sirve en `/` sin sesión y en `/landing`. El contacto se fija con `NFC_WHATSAPP` y `NFC_EMAIL` (o las constantes del archivo).

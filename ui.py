@@ -6,16 +6,23 @@ naranja calido como unico acento.
 """
 import html
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
-from core import DEFAULT_COLOR, KINDS, MODES, destination, link_target, links_of, query, text_on
+from core import (DEFAULT_COLOR, INACTIVE_DAYS, KINDS, LOY_MODES, MODES, destination, link_target, links_of,
+                  loyalty, query, text_on)
 
+LOY_HELP = {
+    "auto": "La visita se suma sola al tocar la tarjeta de caja. Lo más simple; máximo una por día.",
+    "pin": "Tu personal escribe el código del negocio en el teléfono del cliente para sumar la visita.",
+    "panel": "El toque queda en espera y alguien del negocio lo confirma desde esta pestaña.",
+}
 MODE_HELP = {
     "page": "Abre una página con todos los botones del restaurante.",
     "review": "Abre directamente la ventana para escribir la reseña en Google.",
     "web": "Abre directamente el sitio web del restaurante.",
 }
 SWATCHES = ["#0f766e", "#1d4ed8", "#7c3aed", "#be123c", "#c2410c", "#a16207", "#15803d", "#111827"]
-TABS = ("resumen", "botones", "apariencia", "tarjeta", "acceso")
+TABS = ("resumen", "botones", "recompensas", "apariencia", "tarjeta", "acceso")
 KIND_NAMES = {"review": "Reseña Google", "menu": "Menú", "instagram": "Instagram", "facebook": "Facebook",
               "tiktok": "TikTok", "whatsapp": "WhatsApp", "phone": "Llamar", "maps": "Cómo llegar",
               "web": "Sitio web", "other": "Otro enlace"}
@@ -38,6 +45,9 @@ ICONS = {
     "grid": '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/>'
             '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
     "inbox": '<path d="M4 13l2.5-8h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>',
+    "gift": '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1-3-5.5-4-5.5-1.5S10 9 12 9zm0 0c1-3 5.5-4 5.5-1.5S14 9 12 9z"/>',
+    "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    "chat": '<path d="M4 20l1.3-4.2A8 8 0 1 1 8.4 19z"/>',
     "user": '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
     "logout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
@@ -111,6 +121,116 @@ def public_page(r, preview=False):
 {logo}<h1>{e(r['name'])}</h1>{tagline}
 {buttons or '<p>Pronto encontrarás aquí nuestras opciones.</p>'}
 </main></body></html>"""
+
+# ---------- tarjeta de recompensas (lo que abre la tarjeta de caja) ----------
+
+LOY_CSS = """
+main{padding-top:36px}
+.logo{width:72px;height:72px;font-size:31px;margin-bottom:10px}
+h1{font-size:21px}
+.cardx{background:#fff;color:#1d1d1b;border-radius:20px;padding:22px 20px;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.06),0 10px 30px rgba(0,0,0,.08);margin-bottom:14px}
+.cardx h2{font-size:19px;margin:0 0 4px}
+.cardx p{margin:0 0 14px;color:#62625c}
+.dots{display:flex;flex-wrap:wrap;gap:9px;margin:16px 0 14px}
+.dots i{width:38px;height:38px;border-radius:50%;border:2px dashed #c9c8c1;display:grid;place-items:center;color:transparent;font-style:normal;font-weight:700}
+.dots i.on{border:0;background:var(--acc);color:var(--on)}
+.dots i.last{border-style:solid;border-color:var(--acc)}
+.prize{display:block;font-weight:650;color:#1d1d1b}
+.win{background:var(--acc);color:var(--on)}.win p{color:inherit;opacity:.9}.win h2{font-size:22px}
+.msg{border-radius:14px;padding:12px 14px;margin-bottom:14px;font-weight:600;text-align:left;background:#e3f3ea;color:#11573a}
+.msg.err{background:#fdecea;color:#8c1d18}.msg.wait{background:#fff4dc;color:#6d4a00}
+form{display:grid;gap:12px;margin:0}
+label{display:grid;gap:6px;font-weight:600;font-size:15px;color:#1d1d1b}
+input[type=tel],input[type=text],input[type=password]{width:100%;height:52px;border-radius:12px;border:1.5px solid #8f8d86;padding:0 14px;font:inherit;font-size:17px;background:#fff;color:#1d1d1b}
+input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.ck{grid-template-columns:auto 1fr;align-items:start;gap:10px;font-weight:400;font-size:14.5px;color:#4b4b46}
+.ck input{width:20px;height:20px;margin-top:1px}
+button.go{height:54px;border:0;border-radius:14px;background:var(--acc);color:var(--on);font:inherit;font-weight:700;cursor:pointer}
+.win button.go{background:#fff;color:#1d1d1b}
+button.go:active{transform:scale(.98)}
+.hp{position:absolute;left:-9999px}
+.foot{display:grid;gap:12px;justify-items:center;margin-top:18px;font-size:15px}
+.foot a{color:var(--ink);font-weight:600}
+.foot button{border:0;background:none;color:var(--mut);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;padding:8px}
+"""
+LOY_MSG = {
+    "visita": ("", "Visita registrada. Gracias por venir."),
+    "hoy": ("", "Tu visita de hoy ya estaba registrada."),
+    "canjeado": ("", "Premio canjeado. Que lo disfrutes."),
+    "codigo": ("err", "Ese código no es correcto. Pídeselo a quien te atiende."),
+    "espera": ("err", "Demasiados intentos. Espera unos minutos."),
+    "telefono": ("err", "Escribe un número de WhatsApp válido."),
+    "acepta": ("err", "Para guardar tus visitas necesitamos que aceptes."),
+}
+
+
+def loyalty_shell(r, body, refresh=False):
+    color = r["color"] or DEFAULT_COLOR
+    logo = (f'<img class="logo" src="{e(r["logo"])}" alt="">' if r["logo"]
+            else f'<div class="logo">{e(r["name"][:1].upper())}</div>')
+    meta = '<meta http-equiv="refresh" content="6">' if refresh else ""
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">{meta}
+<meta name="robots" content="noindex"><title>Recompensas · {e(r['name'])}</title>
+<style>{PUBLIC_CSS}{LOY_CSS}:root{{--acc:{color};--on:{text_on(color)}}}</style></head><body><main>
+{logo}<h1>{e(r['name'])}</h1><p>Tarjeta de cliente frecuente</p>
+{body}
+</main></body></html>"""
+
+
+def loyalty_flash(code):
+    cls, text = LOY_MSG.get(code, ("", ""))
+    return f'<div class="msg {cls}" role="status">{text}</div>' if text else ""
+
+
+def loyalty_join(r, flash=""):
+    """Primera vez: el cliente deja su numero para que sus visitas queden a su nombre."""
+    cfg, slug = loyalty(r), e(r["slug"])
+    return loyalty_shell(r, f"""{loyalty_flash(flash)}
+<div class="cardx"><h2>Cada {cfg['goal']} visitas tienes premio</h2>
+  <p><span class="prize">{e(cfg['reward'])}</span>Deja tu número una sola vez y tus visitas se suman solas cuando pagues.</p>
+  <form method="post" action="/c/{slug}/join">
+    <label>Tu WhatsApp<input type="tel" name="phone" required inputmode="tel" autocomplete="tel" placeholder="300 123 4567"></label>
+    <label>Tu nombre <input type="text" name="name" maxlength="40" autocomplete="given-name" placeholder="Opcional"></label>
+    <label class="ck"><input type="checkbox" name="consent" value="1" required>
+      <span>Acepto que {e(r['name'])} guarde mi número para llevar la cuenta de mis visitas y escribirme sobre mis premios.</span></label>
+    <label class="hp" aria-hidden="true">No llenar<input type="text" name="web" tabindex="-1" autocomplete="off"></label>
+    <button class="go">Empezar a sumar visitas</button>
+  </form></div>
+<div class="foot"><a href="/r/{slug}">Ver las opciones de {e(r['name'])}</a></div>""")
+
+
+def loyalty_card(r, customer, stamps, today, flash=""):
+    """La tarjeta del cliente: sus sellos, su premio y lo que falta por confirmar."""
+    cfg, slug = loyalty(r), e(r["slug"])
+    goal = cfg["goal"]
+    shown = min(stamps, goal)
+    dots = "".join(f'<i class="{"on" if i < shown else ("last" if i == goal - 1 else "")}">{"✓" if i < shown else ""}</i>'
+                   for i in range(goal))
+    hello = f"Hola, {e(customer['name'])}" if customer["name"] else "Tu tarjeta"
+    left = goal - shown
+    progress = ("Ya tienes tu premio." if not left else
+                f"Te {'falta 1 visita' if left == 1 else f'faltan {left} visitas'} para tu premio.")
+    pin_field = '<label>Código del negocio<input type="password" name="pin" required inputmode="numeric" autocomplete="off" maxlength="6"></label>'
+    blocks = loyalty_flash(flash)
+    pending = today is not None and today["status"] == "pending"
+    if pending:
+        blocks += '<div class="msg wait" role="status">Tu visita de hoy está esperando la confirmación en caja. Esta pantalla se actualiza sola.</div>'
+    if stamps >= goal:
+        how = (f'<form method="post" action="/c/{slug}/redeem">{pin_field}<button class="go">Canjear mi premio</button></form>'
+               if cfg["pin"] else "<p>Muestra esta pantalla en caja para que te lo apliquen.</p>")
+        blocks += f'<div class="cardx win"><h2>Ganaste: {e(cfg["reward"])}</h2><p>Completaste tus {goal} visitas.</p>{how}</div>'
+    blocks += f"""<div class="cardx"><h2>{hello}</h2>
+  <div class="dots" role="img" aria-label="{shown} de {goal} visitas">{dots}</div>
+  <p style="margin:0"><b style="color:#1d1d1b">{shown} de {goal} visitas.</b> {progress}<span class="prize" style="margin-top:8px">Premio: {e(cfg['reward'])}</span></p></div>"""
+    if cfg["mode"] == "pin" and today is None:
+        blocks += f"""<div class="cardx"><h2>Registrar la visita de hoy</h2><p>Pídele a quien te atiende que escriba el código.</p>
+  <form method="post" action="/c/{slug}/stamp">{pin_field}<button class="go">Sumar visita</button></form></div>"""
+    who = e(customer["name"] or "+" + customer["phone"][:-4] + "····")
+    blocks += f"""<div class="foot"><a href="/r/{slug}">Ver las opciones de {e(r['name'])}</a>
+  <form method="post" action="/c/{slug}/salir"><button>No soy {who}</button></form></div>"""
+    return loyalty_shell(r, blocks, refresh=pending)
+
 
 # ---------- estilos y comportamiento del panel ----------
 
@@ -727,6 +847,120 @@ def tab_buttons(r, links):
 </section>"""
 
 
+def tab_loyalty(r, base):
+    """Recompensas: configuracion, tarjeta de caja, visitas por aprobar y clientes."""
+    cfg, slug = loyalty(r), e(r["slug"])
+    goal = cfg["goal"]
+    link = f"{base}/c/{r['slug']}"
+    today = datetime.now()
+    month_ago = (today - timedelta(days=30)).strftime("%Y-%m-%d")
+    people = query("""SELECT c.*,
+        (SELECT COUNT(*) FROM visits v WHERE v.customer_id=c.id AND v.status='ok') n,
+        (SELECT MAX(ts) FROM visits v WHERE v.customer_id=c.id AND v.status='ok') last,
+        (SELECT COUNT(*) FROM redemptions x WHERE x.customer_id=c.id) used
+        FROM customers c WHERE c.slug=? ORDER BY last DESC, c.id DESC""", (r["slug"],))
+    waiting = query("""SELECT v.id, v.ts, c.name, c.phone FROM visits v JOIN customers c ON c.id=v.customer_id
+                       WHERE v.slug=? AND v.status='pending' ORDER BY v.id""", (r["slug"],))
+    month = query("SELECT COUNT(*) c FROM visits WHERE slug=? AND status='ok' AND substr(ts,1,10)>=?", (r["slug"], month_ago))[0]["c"]
+    prizes = query("SELECT COUNT(*) c FROM redemptions WHERE slug=?", (r["slug"],))[0]["c"]
+
+    def away(p):
+        return (today - datetime.strptime(p["last"][:10], "%Y-%m-%d")).days if p["last"] else None
+    inactive = sum(1 for p in people if (away(p) or 0) >= INACTIVE_DAYS)
+
+    rows = ""
+    for p in people:
+        stamps = max(p["n"] - p["used"] * goal, 0)
+        days = away(p)
+        ready = stamps >= goal
+        if days is None:
+            seen = '<span class="pill">Sin visitas</span>'
+        elif days >= INACTIVE_DAYS:
+            seen = f'<span class="pill warn">Hace {days} días</span>'
+        else:
+            seen = "Hoy" if days == 0 else ("Ayer" if days == 1 else f"Hace {days} días")
+        name = e(p["name"] or "Sin nombre")
+        first = p["name"].split()[0] if p["name"] else ""
+        text = (f"Hola{' ' + first if first else ''}, te extrañamos en {r['name']}. "
+                f"Llevas {min(stamps, goal)} de {goal} visitas para tu premio: {cfg['reward']}. ¡Te esperamos!")
+        redeem_btn = (f'<button class="btn sec" formaction="/customer/{p["id"]}/redeem">{icon("gift")}Canjear</button>' if ready else "")
+        rows += f"""
+      <tr>
+        <td><b>{name}</b><small style="display:block" class="mut num">+{e(p['phone'])}</small></td>
+        <td class="num">{min(stamps, goal)} de {goal}{' <span class="pill ok">Premio listo</span>' if ready else ''}</td>
+        <td class="num">{fmt(p['n'])}</td>
+        <td>{seen}</td>
+        <td><form method="post" action="/customer/{p['id']}/delete" class="acts" style="justify-content:flex-end;flex-wrap:nowrap"
+              data-confirm="¿Borrar a {name} con sus visitas y premios?">
+          {redeem_btn}
+          <a class="btn sec sq" href="https://wa.me/{e(p['phone'])}?text={quote(text)}" target="_blank" rel="noopener" title="Escribirle por WhatsApp" aria-label="Escribir a {name} por WhatsApp">{icon('chat')}</a>
+          <button class="btn danger sq" title="Borrar cliente" aria-label="Borrar a {name}">{icon('trash')}</button></form></td>
+      </tr>"""
+    table = f"""<div class="tablewrap"><table>
+      <thead><tr><th>Cliente</th><th>Sellos</th><th>Visitas</th><th>Última visita</th><th><span hidden>Acciones</span></th></tr></thead>
+      <tbody>{rows}</tbody></table></div>""" if people else (
+        '<div class="empty">Todavía no hay clientes. Aparecen aquí cuando tocan la tarjeta de caja y dejan su número.</div>')
+
+    queue = "".join(f"""
+    <form class="userrow" method="post" action="/visit/{w['id']}/approve">
+      <span><b>{e(w['name'] or 'Sin nombre')}</b> <span class="mut num">+{e(w['phone'])} · {e(w['ts'][11:16])}</span></span>
+      <span class="acts"><button class="btn">{icon('check')}Confirmar visita</button>
+        <button class="btn danger" formaction="/visit/{w['id']}/reject">Rechazar</button></span>
+    </form>""" for w in waiting)
+    queue = f"""
+  <div class="card">
+    <div class="cardhead rule"><h2>Visitas por confirmar</h2><span class="small mut">{len(waiting)} en espera</span></div>
+    {queue}
+  </div>""" if waiting else ""
+
+    opts = "".join(f"""
+        <label class="opt"><input type="radio" name="loy_mode" value="{m}"{' checked' if cfg['mode'] == m else ''}>
+          <b>{e(text)}</b><small>{LOY_HELP[m]}</small></label>""" for m, text in LOY_MODES.items())
+    off = "" if cfg["on"] else '<div class="note">Las recompensas están apagadas: la tarjeta de caja abre la página normal del negocio.</div>'
+    return f"""
+<section class="tab" id="tab-recompensas">
+  {off}
+  <div class="kpis">
+    {kpi('Clientes registrados', fmt(len(people)), 'user', 'Dejaron su número', hero=True)}
+    {kpi('Visitas en 30 días', fmt(month), 'calendar', 'Confirmadas')}
+    {kpi('Premios canjeados', fmt(prizes), 'gift', f'Uno cada {goal} visitas')}
+    {kpi('Clientes inactivos', fmt(inactive), 'wave', f'Sin volver hace {INACTIVE_DAYS} días o más')}
+  </div>
+  {queue}
+  <div class="card">
+    <div class="cardhead rule"><h2>Clientes</h2><span class="small mut">Los más recientes primero</span></div>
+    {table}
+  </div>
+  <div class="card pad">
+    <form class="formgrid" method="post" action="/loyalty/{slug}">
+      <h2>Programa de recompensas</h2>
+      <label class="opt"><input type="checkbox" name="loy_on" value="1"{' checked' if cfg['on'] else ''}>
+        <b>Recompensas activas</b><small>El cliente suma una visita cada vez que toca la tarjeta de caja al pagar.</small></label>
+      <label class="f">Visitas para el premio <small>El premio se gana al completar esta cantidad.</small>
+        <input name="loy_goal" type="number" min="2" max="20" value="{goal}" required style="max-width:120px"></label>
+      <label class="f">Premio <small>Lo que ve el cliente, por ejemplo «20% de descuento» o «Un corte gratis».</small>
+        <input name="loy_reward" value="{e(r['loy_reward'])}" maxlength="80" placeholder="20% de descuento"></label>
+      <div class="f">Cómo se confirma cada visita
+        <div class="opts" style="margin-top:6px">{opts}</div></div>
+      <label class="f">Código del negocio <small>De 4 a 6 números. Lo escribe tu personal en el teléfono del cliente. Si lo defines, también sirve para canjear premios.</small>
+        <input name="loy_pin" value="{e(cfg['pin'])}" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Sin código" style="max-width:160px"></label>
+      <div class="formfoot"><button class="btn">Guardar recompensas</button></div>
+    </form>
+  </div>
+  <div class="card pad">
+    <div class="nfc">
+      <div class="stack" style="gap:16px">
+        <div><h2>Tarjeta de caja</h2><p class="mut small">Es una tarjeta aparte de las de las mesas: va junto a la caja y el cliente la toca al pagar. Solo esta suma visitas.</p></div>
+        <div class="linkbox"><input id="cajalink" value="{e(link)}" readonly aria-label="Enlace de la tarjeta de caja">
+          <button class="btn sec" type="button" data-copy="cajalink">{icon('copy')}<span>Copiar</span></button></div>
+        <p class="mut small">Se graba igual que la tarjeta de mesa, con NFC Tools y este enlace.</p>
+      </div>
+      <div><div class="qr" data-qr="{e(link)}"></div><p class="mut small" style="text-align:center;margin-top:6px">QR para la caja</p></div>
+    </div>
+  </div>
+</section>"""
+
+
 def tab_look(r):
     slug = e(r["slug"])
     color = r["color"] or DEFAULT_COLOR
@@ -837,7 +1071,7 @@ def detail(user, r, base, ok="", error=""):
     days = last_days()
     links = links_of(r["slug"])
     last = query("SELECT MAX(ts) t FROM taps WHERE slug=?", (r["slug"],))[0]["t"]
-    names = [("resumen", "Resumen"), ("botones", "Botones"), ("apariencia", "Apariencia"), ("tarjeta", "Tarjeta NFC")]
+    names = [("resumen", "Resumen"), ("botones", "Botones"), ("recompensas", "Recompensas"), ("apariencia", "Apariencia"), ("tarjeta", "Tarjeta NFC")]
     if admin:
         names.append(("acceso", "Acceso"))
     tabs = "".join(f'<a href="#{key}">{label}</a>' for key, label in names)
@@ -854,6 +1088,7 @@ def detail(user, r, base, ok="", error=""):
   <div>
     {tab_summary(r, days, links)}
     {tab_buttons(r, links)}
+    {tab_loyalty(r, base)}
     {tab_look(r)}
     {tab_card(r, base, admin)}
     {tab_access(r) if admin else ''}

@@ -31,12 +31,15 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 import landing
 import ui
 from core import (IMAGE_TYPES, KINDS, MAX_BODY, MAX_LOGO, PORT, SESSION_DAYS, UPLOADS, _fails,
+                  add_visit, clean_loyalty, clean_phone, customer_by_token, delete_customer, join_customer,
+                  loyalty, pin_ok, redeem, stamps_of, visit_today,
                   add_link, can_edit, check_pw, clean_account, clean_fields, clean_link,
                   destination, device_of, hash_pw, image_ext, init_db, link_target, links_of,
                   login_blocked, login_failed, make_slug, new_session, now_str, parse_multipart,
                   query, remove_logo_file, reset_admin, session_user)
 
 SITE = Path(__file__).resolve().parent / "site"      # landing: video, poster y captura
+_joins = {}      # ip -> [altas de clientes, inicio de la ventana]
 _leads = {}      # ip -> [solicitudes, inicio de la ventana]; freno contra envios masivos
 EDITABLE = ("name", "mode", "place_id", "website", "tagline", "color")
 
@@ -119,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def redirect(self, url, status=303, cookie=None):
+    def redirect(self, url, status=303, cookie=None, extra=None):
         self.send_response(status)
         self.send_header("Location", url)
         self.send_header("Cache-Control", "no-store")
@@ -128,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
             age = SESSION_DAYS * 86400 if cookie else 0
             self.send_header("Set-Cookie",
                              f"sid={cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
+        if extra:
+            self.send_header("Set-Cookie", extra)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -158,6 +163,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/go/(\d+)", path)
         if m:
             return self.handle_go(int(m.group(1)))
+        m = re.fullmatch(r"/c/([a-z0-9-]+)/?", path)
+        if m:
+            return self.handle_card(m.group(1), arg("m"))
         m = re.fullmatch(r"/logo/([a-z0-9-]+\.(png|jpg|webp))", path)
         if m:
             file = UPLOADS / m.group(1)
@@ -236,6 +244,79 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(dest, 302)
         self.send_page(ui.public_page(r))
 
+    # ----- recompensas: la tarjeta de caja -----
+
+    def card_cookie(self, slug, token):
+        """Cookie que recuerda al cliente en este negocio (un año). Vacia = olvidarlo."""
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        age = 365 * 86400 if token else 0
+        return f"c_{slug}={token}; Path=/c/{slug}; HttpOnly; SameSite=Lax; Max-Age={age}{secure}"
+
+    def card_customer(self, slug):
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        name = f"c_{slug}"
+        return customer_by_token(slug, cookie[name].value if name in cookie else "")
+
+    def handle_card(self, slug, flash=""):
+        """Toque en la tarjeta de caja: reconoce al cliente y suma su visita segun la regla del negocio."""
+        rows = query("SELECT * FROM restaurants WHERE slug=?", (slug,))
+        if not rows:
+            return self.fail("Esta tarjeta todavía no está configurada")
+        r = rows[0]
+        cfg = loyalty(r)
+        if not cfg["on"]:
+            return self.redirect(f"/r/{slug}", 302)
+        customer = self.card_customer(slug)
+        if not customer:
+            return self.send_page(ui.loyalty_join(r, flash))
+        if not flash and cfg["mode"] in ("auto", "panel"):
+            if add_visit(customer, "ok" if cfg["mode"] == "auto" else "pending"):
+                flash = "visita" if cfg["mode"] == "auto" else ""
+            elif cfg["mode"] == "auto":
+                flash = "hoy"
+        self.send_page(ui.loyalty_card(r, customer, stamps_of(customer["id"], cfg["goal"]),
+                                       visit_today(customer["id"]), flash))
+
+    def handle_card_post(self, slug, action, form):
+        rows = query("SELECT * FROM restaurants WHERE slug=?", (slug,))
+        if not rows or not loyalty(rows[0])["on"]:
+            return self.fail()
+        cfg, back = loyalty(rows[0]), f"/c/{slug}"
+        if action == "join":
+            if form.get("web"):                    # campo trampa
+                return self.redirect(back)
+            forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            ip = forwarded if forwarded and "PORT" in os.environ else self.client_address[0]
+            count, start = _joins.get(ip, (0, datetime.now()))
+            if (datetime.now() - start).total_seconds() > 600:
+                count, start = 0, datetime.now()
+            if count >= 20:
+                return self.redirect(back + "?m=espera")
+            phone = clean_phone(form.get("phone", ""))
+            if not phone:
+                return self.redirect(back + "?m=telefono")
+            if not form.get("consent"):
+                return self.redirect(back + "?m=acepta")
+            _joins[ip] = [count + 1, start]
+            token = join_customer(slug, phone, " ".join(form.get("name", "").split())[:40])
+            return self.redirect(back, extra=self.card_cookie(slug, token))
+        if action == "salir":
+            return self.redirect(back, extra=self.card_cookie(slug, ""))
+        customer = self.card_customer(slug)
+        if not customer:
+            return self.redirect(back)
+        # Sumar la visita o canjear el premio con el codigo que escribe el personal
+        if action == "stamp" and cfg["mode"] != "pin":
+            return self.redirect(back)
+        check = pin_ok(customer["id"], cfg["pin"], form.get("pin", ""))
+        if check is None:
+            return self.redirect(back + "?m=espera")
+        if not check:
+            return self.redirect(back + "?m=codigo")
+        if action == "stamp":
+            return self.redirect(back + ("?m=visita" if add_visit(customer) else "?m=hoy"))
+        return self.redirect(back + ("?m=canjeado" if redeem(customer, cfg["goal"]) else ""))
+
     def handle_go(self, link_id):
         rows = query("SELECT * FROM links WHERE id=?", (link_id,))
         r = query("SELECT * FROM restaurants WHERE slug=?", (rows[0]["slug"],)) if rows else []
@@ -263,6 +344,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/solicitud":
             return self.handle_lead(form)
+        m = re.fullmatch(r"/c/([a-z0-9-]+)/(join|stamp|redeem|salir)", path)
+        if m:
+            return self.handle_card_post(m.group(1), m.group(2), form)
         if path == "/login":
             return self.handle_login(form)
         user = self.current_user()
@@ -304,6 +388,8 @@ class Handler(BaseHTTPRequestHandler):
             query("DELETE FROM clicks WHERE link_id IN (SELECT id FROM links WHERE slug=?)", (slug,))
             query("DELETE FROM links WHERE slug=?", (slug,))
             query("DELETE FROM taps WHERE slug=?", (slug,))
+            for table in ("visits", "redemptions", "customers"):
+                query(f"DELETE FROM {table} WHERE slug=?", (slug,))
             query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role='owner' AND slug=?)", (slug,))
             query("DELETE FROM users WHERE role='owner' AND slug=?", (slug,))
             query("DELETE FROM restaurants WHERE slug=?", (slug,))
@@ -359,6 +445,44 @@ class Handler(BaseHTTPRequestHandler):
             return self.goto(rows[0]["slug"], "acceso", ok=f"Acceso de {rows[0]['username']} quitado.")
 
         # --- admin o el propio restaurante ---
+        m = re.fullmatch(r"/loyalty/([a-z0-9-]+)", path)
+        if m:
+            slug = m.group(1)
+            if not query("SELECT 1 FROM restaurants WHERE slug=?", (slug,)):
+                return self.fail()
+            if not can_edit(user, slug):
+                return self.fail("No tienes permiso", 403)
+            fields, error = clean_loyalty(form)
+            if error:
+                return self.goto(slug, "recompensas", error=error)
+            query("UPDATE restaurants SET loy_on=?, loy_goal=?, loy_reward=?, loy_mode=?, loy_pin=? WHERE slug=?",
+                  (*fields, slug))
+            return self.goto(slug, "recompensas", ok="Recompensas guardadas.")
+        m = re.fullmatch(r"/visit/(\d+)/(approve|reject)", path)
+        if m:
+            rows = query("SELECT * FROM visits WHERE id=? AND status='pending'", (int(m.group(1)),))
+            if not rows:
+                return self.fail()
+            if not can_edit(user, rows[0]["slug"]):
+                return self.fail("No tienes permiso", 403)
+            approve = m.group(2) == "approve"
+            query("UPDATE visits SET status=? WHERE id=?", ("ok" if approve else "no", rows[0]["id"]))
+            return self.goto(rows[0]["slug"], "recompensas", ok="Visita confirmada." if approve else "Visita rechazada.")
+        m = re.fullmatch(r"/customer/(\d+)/(redeem|delete)", path)
+        if m:
+            rows = query("SELECT * FROM customers WHERE id=?", (int(m.group(1)),))
+            if not rows:
+                return self.fail()
+            customer = rows[0]
+            if not can_edit(user, customer["slug"]):
+                return self.fail("No tienes permiso", 403)
+            if m.group(2) == "delete":
+                delete_customer(customer["id"])
+                return self.goto(customer["slug"], "recompensas", ok="Cliente borrado.")
+            r = query("SELECT * FROM restaurants WHERE slug=?", (customer["slug"],))[0]
+            if redeem(customer, loyalty(r)["goal"]):
+                return self.goto(customer["slug"], "recompensas", ok="Premio canjeado.")
+            return self.goto(customer["slug"], "recompensas", error="Ese cliente todavía no completa sus visitas.")
         m = re.fullmatch(r"/(edit|links|logo)/([a-z0-9-]+)(?:/(add|remove))?", path)
         if m:
             action, slug, sub = m.groups()
