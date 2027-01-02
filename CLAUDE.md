@@ -19,6 +19,7 @@ Panel y página pública para tarjetas/stickers NFC de restaurantes. Responder e
 - `landing.py` es la landing pública: se sirve en `/` sin sesión y en `/landing`. El contacto se fija con `NFC_WHATSAPP` y `NFC_EMAIL` (o las constantes del archivo).
 - `site/demo.html` es la animación del demo; `node tools/render_demo.mjs` la exporta a `site/demo.mp4` y `site/demo-poster.jpg` (usa Edge y ffmpeg). `site/panel.jpg` es una captura del panel.
 - No inventar precios, cifras de resultados ni testimonios en la landing.
+- La sección `#ia` usa cifras de terceros (`AI_STATS`, `AI_SOURCES` en `landing.py`): cada número lleva su fuente enlazada. Solo la cifra de Bogotá es local; las demás son de Colombia. Las funciones de IA se anuncian como «en desarrollo» hasta que existan.
 - Versiones guardadas en `site/versiones/`: v1 (sin interacción) y v2 (portada interactiva, antes del rediseño de cabecera, tarjetas y formulario). Se ven en `/landing-v1` y `/landing-v2`.
 - El formulario «Pide tu demostración» guarda en la tabla `leads` (POST `/solicitud`, público, con campo trampa y tope de 5 por IP cada 10 min). El administrador las ve en `/solicitudes`. Son datos personales: no sacarlos de `nfc.db`.
 

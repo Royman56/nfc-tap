@@ -202,6 +202,35 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .chips span{padding:10px 18px;border-radius:99px;background:var(--surface);border:1px solid var(--line);font-weight:600;font-size:16px}
 @media(max-width:860px){.where{grid-template-columns:1fr}}
+/* la IA en cifras */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#ia .head{max-width:1000px}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin-top:8px}
+.num small{display:block;color:var(--acc);font-weight:700;font-size:14.5px;margin-bottom:6px}
+.num b{display:block;font-family:var(--display);font-weight:700;font-size:clamp(46px,5.4vw,72px);line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.num b span{font-size:.5em;margin-left:3px;color:var(--dmut)}
+.num .meter{display:block;height:4px;border-radius:4px;background:#2a2d38;margin:16px 0 14px;overflow:hidden}
+.num .meter i{display:block;height:100%;width:var(--p);background:var(--acc);border-radius:4px;transform-origin:left}
+.num p{font-size:16.5px;max-width:26ch}
+.num cite{display:block;font-style:normal;color:var(--dmut);font-size:13.5px;margin-top:8px}
+.rv .meter i{transform:scaleX(0);transition:transform 900ms var(--ease) calc(var(--d,0ms) + 150ms)}
+.rv.in .meter i{transform:none}
+.pyme{color:var(--dmut);font-size:16.5px;margin-top:32px;max-width:70ch}
+.cmp{margin-top:clamp(48px,6vw,80px)}
+.cmp h3{font-family:var(--display);font-size:clamp(24px,2.6vw,32px);font-weight:700;max-width:24ch}
+.cmp table{width:100%;border-collapse:collapse;margin-top:24px}
+.cmp th,.cmp td{text-align:left;vertical-align:top;padding:18px 20px 18px 0;border-top:1px solid #2a2d38;font-weight:400}
+.cmp thead th{border-top:0;font-weight:700;font-size:14.5px;color:var(--dmut);padding-bottom:12px}
+.cmp thead th:last-child{color:var(--acc)}
+.cmp tbody th{font-weight:650;width:17%;white-space:nowrap}
+.cmp td:nth-child(2){color:var(--dmut);width:36%}
+.cmp td:last-child{font-size:18px}
+.ainote,.src{color:var(--dmut);font-size:14.5px;margin-top:24px;max-width:78ch}
+.src a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:900px){.nums{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}}
+@media(max-width:700px){.cmp thead{display:none}.cmp tr{display:block;padding:18px 0;border-top:1px solid #2a2d38}
+.cmp th,.cmp td{display:block;width:auto!important;border:0;padding:0}.cmp tbody th{margin-bottom:8px;color:var(--acc)}
+.cmp td::before{content:attr(data-l);display:block;font-size:13.5px;font-weight:700;color:var(--dmut);margin-top:10px}}
 .faq{max-width:820px}
 details{border-bottom:1px solid var(--line)}
 details:first-of-type{border-top:1px solid var(--line)}
@@ -282,6 +311,30 @@ STEPS = [
     ("Se abre tu página", "Con tu logo, tu color y los botones que elijas."),
     ("Tú ves el resultado", "Cada toque y cada clic quedan en tu panel."),
 ]
+# Cifras de terceros: cada una con su fuente. No cambiar un numero sin cambiar la fuente.
+AI_STATS = [
+    ("39,9", "Bogotá", "de las empresas ya implementa IA o piensa implementarla.", "Encuesta Ritmo Empresarial, 2025"),
+    ("42", "Colombia", "de las empresas ya la usa. Un año antes era el 34\u00a0%.", "Strand Partners para AWS, 2026"),
+    ("74", "Colombia", "de las que la usan se queda sobre todo en tareas básicas.", "Strand Partners para AWS, 2026"),
+    ("12", "Colombia", "hace un uso avanzado, con sistemas hechos a su medida.", "Strand Partners para AWS, 2026"),
+]
+AI_SOURCES = [
+    ("Encuesta Ritmo Empresarial, 22 cámaras de comercio (La República, 9 de septiembre de 2025)",
+     "https://www.larepublica.co/empresas/encuesta-de-las-camaras-revela-que-42-de-las-empresas-preve-aumentar-ventas-4220294"),
+    ("«Desbloqueando el potencial de la IA en Colombia», Strand Partners para AWS (Infobae, 3 de agosto de 2026)",
+     "https://www.infobae.com/tecno/2026/08/03/colombia-adopta-ia-a-toda-velocidad-una-empresa-cada-cinco-minutos-se-suma-a-la-tendencia/"),
+]
+AI_VS = [
+    ("Reseñas", "La misma respuesta para todos: «Gracias por tu comentario».",
+     "Una respuesta que nombra lo que el cliente contó, con el tono de tu local."),
+    ("Clientes", "Un mensaje masivo, igual para toda la lista.",
+     "Un mensaje a quien lleva un mes sin volver, con su nombre y el premio que le falta."),
+    ("Tus cifras", "Copiar números en un chat y preguntar qué significan.",
+     "Un resumen del mes con tus toques, clics y visitas: qué funcionó y qué cambiar."),
+    ("Publicaciones", "Textos que servirían para cualquier local.",
+     "Borradores con tu menú, tus horarios y tu forma de hablar."),
+]
+
 COMMON = ["El enlace queda fijo: si cambia, hay que volver a grabarla o reemplazarla.",
           "Lleva a un solo sitio.", "No sabes si alguien la usó.", "Se ve igual para cualquier negocio."]
 OURS = ["Cambias lo que abre desde tu panel, las veces que quieras.",
@@ -466,7 +519,7 @@ JS = r"""
     var show = new IntersectionObserver(function (items) {
       items.forEach(function (it) { if (it.isIntersecting) { it.target.classList.add('in'); show.unobserve(it.target); } });
     }, { rootMargin: '0px 0px -8% 0px' });
-    document.querySelectorAll('.head, .prob > *, .how > *, .build > *, .vs > div, .bento > *, .shot, .where > *, .faq details, .dgrid > *').forEach(function (n) {
+    document.querySelectorAll('.head, .prob > *, .how > *, .build > *, .vs > div, .bento > *, .shot, .where > *, .num, .cmp, .faq details, .dgrid > *').forEach(function (n) {
       var i = Array.prototype.indexOf.call(n.parentNode.children, n);
       n.style.setProperty('--d', Math.min(i, 5) * 70 + 'ms'); n.classList.add('rv'); show.observe(n);
     });
@@ -493,6 +546,14 @@ def landing_page(has_video=True, has_shot=True, sent=False, error=""):
     dots = "".join(f'<i style="background:{c}"></i>' for c, _ in COLORS)
     common = "".join(f'<li>{ic("x")}<span>{e(t)}</span></li>' for t in COMMON)
     ours = "".join(f'<li>{ic("check")}<span>{e(t)}</span></li>' for t in OURS)
+    nums = "".join(
+        f'<div class="num"><small>{e(w)}</small><b>{n}<span>%</span></b>'
+        f'<span class="meter" aria-hidden="true"><i style="--p:{n.replace(",", ".")}%"></i></span>'
+        f'<p>{e(t)}</p><cite>{e(src)}</cite></div>' for n, w, t, src in AI_STATS)
+    ai_rows = "".join(
+        f'<tr><th scope="row">{e(k)}</th><td data-l="Uso básico">{e(a)}</td>'
+        f'<td data-l="Con el contexto de tu negocio">{e(b)}</td></tr>' for k, a, b in AI_VS)
+    ai_src = " · ".join(f'<a href="{e(u)}" target="_blank" rel="noopener noreferrer">{e(t)}</a>' for t, u in AI_SOURCES)
     places = "".join(f"<span>{e(p)}</span>" for p in PLACES)
     faq = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in FAQ)
     swatches = "".join(
@@ -629,7 +690,21 @@ def landing_page(has_video=True, has_shot=True, sent=False, error=""):
   {shot}
 </div></section>
 
-<section class="tight"><div class="wrap where">
+<section id="ia" class="dark"><div class="wrap">
+  <div class="head"><h2>En Bogotá, 4 de cada 10 empresas apuestan por la IA. <em>Pocas le sacan provecho.</em></h2>
+    <p class="lead">Tener una herramienta de IA no es lo mismo que ponerla a trabajar con los datos de tu negocio. Esto dicen las encuestas:</p></div>
+  <div class="nums">{nums}</div>
+  <p class="pyme">Entre las pymes colombianas, el 40&nbsp;% usa IA y el 10&nbsp;% hace un uso avanzado (Strand Partners para AWS, 2026).</p>
+  <div class="cmp">
+    <h3>La diferencia está en el contexto.</h3>
+    <table><thead><tr><th scope="col"><span class="sr">Tarea</span></th><th scope="col">Uso básico</th><th scope="col">Con el contexto de tu negocio</th></tr></thead>
+      <tbody>{ai_rows}</tbody></table>
+    <p class="ainote">Las funciones de IA de NFC Tap están en desarrollo. Pregunta por ellas en tu demostración.</p>
+  </div>
+  <p class="src">Fuentes: {ai_src}. La cifra de Bogotá suma a quienes ya la implementan y a quienes piensan hacerlo; las demás son de Colombia.</p>
+</div></section>
+
+<section><div class="wrap where">
   <div><h2>Sirve donde haya una mesa o un mostrador.</h2>
     <p class="lead">Tarjetas para la mesa y la caja, y stickers para la carta, la puerta o la vitrina.</p></div>
   <div class="chips">{places}</div>
